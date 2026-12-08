@@ -1,68 +1,53 @@
 package downloader
 
 import (
-	"fmt"
-	"github.com/qjfoidnh/BaiduPCS-Go/pcsverbose"
-	"github.com/qjfoidnh/BaiduPCS-Go/requester"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
-)
 
-var (
-	url1 = "https://dldir1.qq.com/qqfile/qq/TIM2.1.8/23475/TIM2.1.8.exe"
-	url2 = "https://git.oschina.net/lufenping/pixabay_img/raw/master/tiny-20170712/lizard-2427248_1920.jpg"
+	"github.com/qjfoidnh/BaiduPCS-Go/requester"
 )
 
 func TestRandomNumber(t *testing.T) {
-	for i := 0; i < 10; i++ {
-		fmt.Println(RandomNumber(0, 5))
+	for range 10 {
+		if n := RandomNumber(0, 5); n < 0 || n >= 5 {
+			t.Fatalf("RandomNumber(0, 5) = %d", n)
+		}
 	}
 }
 
-func TestExample(t *testing.T) {
-	DoDownload(url2, "lizard-2427248_1920.jpg", nil)
-}
+func TestDownload(t *testing.T) {
+	const content = "local download fixture"
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "fixture.txt", time.Time{}, strings.NewReader(content))
+	}))
+	srv.Start()
 
-func TestDownloadTIM(t *testing.T) {
-	pcsverbose.IsVerbose = true
-
-	file, _ := os.OpenFile("tim.exe", os.O_CREATE|os.O_WRONLY, 0777)
-	d := NewDownloader(url1, file, &Config{
-		MaxParallel:       10,
-		CacheSize:         8192,
-		InstanceStatePath: "tmp.txt",
-	})
-
-	client := requester.NewHTTPClient()
-	client.SetTimeout(10 * time.Second)
-	d.SetClient(client)
-
-	go func() {
-		for {
-			if d.monitor != nil {
-				fmt.Println(d.monitor.ShowWorkers())
-			}
-			time.Sleep(1e9)
-		}
-	}()
-	go func() {
-		time.Sleep(3e9)
-		d.Pause()
-		time.Sleep(5e9)
-		d.Resume()
-		time.Sleep(9e9)
-		d.Pause()
-		time.Sleep(5e9)
-		d.Resume()
-		time.Sleep(3e9)
-		d.Cancel()
-		fmt.Println("canceled")
-		time.Sleep(3e9)
-	}()
-	err := d.Execute()
+	file, err := os.Create(filepath.Join(t.TempDir(), "download.txt"))
 	if err != nil {
-		fmt.Println(err)
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	d := NewDownloader(srv.URL, file, NewConfig())
+	d.SetFileContentLength(int64(len(content)))
+	client := requester.NewHTTPClient()
+	client.SetTimeout(5 * time.Second)
+	d.SetClient(client)
+	if err := d.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != content {
+		t.Errorf("downloaded %q, want %q", got, content)
 	}
 }
 
@@ -86,7 +71,7 @@ func rangeSlice(f func(key int, by []byte) bool) {
 }
 
 func BenchmarkRange1(b *testing.B) {
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		var a = 0
 		rangeSlice(func(key int, s []byte) bool {
 			a++
@@ -96,7 +81,7 @@ func BenchmarkRange1(b *testing.B) {
 }
 
 func BenchmarkRange2(b *testing.B) {
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		s := newSlice()
 		a := 0
 		for k := range s {

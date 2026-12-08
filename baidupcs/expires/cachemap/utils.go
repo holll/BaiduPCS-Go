@@ -9,7 +9,7 @@ type (
 	OpFuncWithError func() (expires.DataExpires, error)
 )
 
-func (cm *CacheOpMap) CacheOperation(op string, key interface{}, opFunc OpFunc) (data expires.DataExpires) {
+func (cm *CacheOpMap) CacheOperation(op string, key any, opFunc OpFunc) (data expires.DataExpires) {
 	var (
 		cache = cm.LazyInitCachePoolOp(op)
 		ok    bool
@@ -29,7 +29,7 @@ func (cm *CacheOpMap) CacheOperation(op string, key interface{}, opFunc OpFunc) 
 	return
 }
 
-func (cm *CacheOpMap) CacheOperationWithError(op string, key interface{}, opFunc OpFuncWithError) (data expires.DataExpires, err error) {
+func (cm *CacheOpMap) CacheOperationWithError(op string, key any, opFunc OpFuncWithError) (data expires.DataExpires, err error) {
 	var (
 		cache = cm.LazyInitCachePoolOp(op)
 		ok    bool

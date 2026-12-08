@@ -2,82 +2,119 @@ package pcscommand
 
 import (
 	"fmt"
-	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
 	"net/url"
 	"path"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
 )
 
-// RunShareTransfer 执行分享链接转存到网盘
-func RunShareTransfer(params []string, opt *baidupcs.TransferOption) {
-	var link = params[0]
-	// 支持整段分享文本(如 "通过网盘分享的文件: 链接: https://... 提取码: xxxx ..."),
-	// 先从中提取出规范的分享链接, 再交给 net/url 解析
-	if shareLinkRe := regexp.MustCompile(`(https?://pan\.baidu\.com/s/[0-9A-Za-z_-]+)(?:\?pwd=([0-9A-Za-z]{4}))?`); shareLinkRe.MatchString(link) {
-		if m := shareLinkRe.FindStringSubmatch(link); len(m) >= 2 {
-			link = m[1]
-			if len(params) == 1 && len(m) == 3 && m[2] != "" {
-				params = append(params, m[2])
-			}
-		}
+var (
+	shareLinkPattern    = regexp.MustCompile(`(?i)https?://pan\.baidu\.com/[^\s<>，。；、“”]+`)
+	shareFeaturePattern = regexp.MustCompile(`^1[0-9A-Za-z_-]{1,22}$`)
+)
+
+// parseShareLink also accepts pasted share text. Keep the whole query string
+// so malformed or repeated pwd values cannot become a passwordless share.
+func parseShareLink(params []string) (link, feature, code, errMsg string) {
+	const invalid = "链接地址或提取码非法"
+	if len(params) < 1 || len(params) > 2 {
+		return "", "", "", invalid
 	}
-	parsedURL, err := url.Parse(link)
+	link = strings.TrimSpace(params[0])
+	parsed, err := url.Parse(link)
+	if err != nil || parsed.Host == "" {
+		if strings.HasPrefix(strings.ToLower(link), "pan.baidu.com/") && !strings.ContainsAny(link, " \t\r\n") {
+			link = "https://" + link
+		} else if match := shareLinkPattern.FindString(link); match != "" {
+			link = match
+		}
+		parsed, err = url.Parse(link)
+	}
 	if err != nil {
-		fmt.Printf("%s失败: %s\n", baidupcs.OperationShareFileSavetoLocal, "链接格式非法")
-		return
+		return "", "", "", "链接格式非法"
 	}
-	queryParams := parsedURL.Query()
-	extraCode := queryParams.Get("pwd")
-	if len(params) == 1 {
-		if strings.Contains(link, "bdlink=") || !strings.Contains(link, "pan.baidu.com/") {
-			//RunRapidTransfer(link, opt.Rname)
-			fmt.Printf("%s失败: %s\n", baidupcs.OperationShareFileSavetoLocal, "秒传已不再被支持")
-			return
+	if len(params) == 1 && (strings.Contains(link, "bdlink=") || !strings.Contains(strings.ToLower(link), "pan.baidu.com/")) {
+		return "", "", "", "秒传已不再被支持"
+	}
+	if !strings.EqualFold(parsed.Hostname(), "pan.baidu.com") || parsed.User != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return "", "", "", invalid
+	}
+	query, err := url.ParseQuery(parsed.RawQuery)
+	if err != nil {
+		return "", "", "", invalid
+	}
+	if values, present := query["pwd"]; present {
+		if len(values) != 1 || len(values[0]) != 4 {
+			return "", "", "", invalid
 		}
-	} else if len(params) == 2 {
-		extraCode = params[1]
+		code = values[0]
+	}
+	if len(params) == 2 && params[1] != "" {
+		code = params[1]
+		if len(code) != 4 {
+			return "", "", "", invalid
+		}
 	}
 
-	featureStr := path.Base(strings.TrimSuffix(parsedURL.Path, "/"))
-	if featureStr == "init" {
-		featureStr = "1" + queryParams.Get("surl")
+	feature = path.Base(parsed.Path)
+	if feature == "init" {
+		feature = "1" + query.Get("surl")
 	}
-	if len(featureStr) > 23 || featureStr[0:1] != "1" || len(extraCode) != 4 {
-		fmt.Printf("%s失败: %s\n", baidupcs.OperationShareFileSavetoLocal, "链接地址或提取码非法")
-		return
+	if !shareFeaturePattern.MatchString(feature) {
+		return "", "", "", invalid
 	}
-	pcs := GetBaiduPCS()
-	tokens := pcs.AccessSharePage(featureStr, true)
+	return link, feature, code, ""
+}
+
+func accessShare(pcs *baidupcs.BaiduPCS, link, feature, code string) (map[string]string, string) {
+	tokens := pcs.AccessSharePage(feature, true)
 	if tokens["ErrMsg"] != "0" {
-		fmt.Printf("%s失败: %s\n", baidupcs.OperationShareFileSavetoLocal, tokens["ErrMsg"])
-		return
+		return nil, tokens["ErrMsg"]
 	}
-
-	verifyUrl := pcs.GenerateShareQueryURL("verify", map[string]string{
-		"shareid":    tokens["shareid"],
-		"time":       strconv.Itoa(int(time.Now().UnixMilli())),
-		"clienttype": "1",
-		"uk":         tokens["share_uk"],
-	}).String()
-	res := pcs.PostShareQuery(verifyUrl, link, map[string]string{
-		"pwd":       extraCode,
-		"vcode":     "null",
-		"vcode_str": "null",
-		"bdstoken":  tokens["bdstoken"],
-	})
-	if res["ErrMsg"] != "0" {
-		fmt.Printf("%s失败: %s\n", baidupcs.OperationShareFileSavetoLocal, res["ErrMsg"])
-		return
+	if code != "" {
+		verifyURL := pcs.GenerateShareQueryURL("verify", map[string]string{
+			"shareid":    tokens["shareid"],
+			"time":       strconv.FormatInt(time.Now().UnixMilli(), 10),
+			"clienttype": "1",
+			"uk":         tokens["share_uk"],
+		}).String()
+		res := pcs.PostShareQuery(verifyURL, link, map[string]string{
+			"pwd":       code,
+			"vcode":     "null",
+			"vcode_str": "null",
+			"bdstoken":  tokens["bdstoken"],
+		})
+		if res["ErrMsg"] != "0" {
+			return nil, res["ErrMsg"]
+		}
 	}
 
 	pcs.UpdatePCSCookies(true)
-
-	tokens = pcs.AccessSharePage(featureStr, false)
+	tokens = pcs.AccessSharePage(feature, false)
 	if tokens["ErrMsg"] != "0" {
-		fmt.Printf("%s失败: %s\n", baidupcs.OperationShareFileSavetoLocal, tokens["ErrMsg"])
+		return nil, tokens["ErrMsg"]
+	}
+	return tokens, ""
+}
+
+// RunShareTransfer 执行分享链接转存到网盘
+func RunShareTransfer(params []string, opt *baidupcs.TransferOption) {
+	link, featureStr, code, errMsg := parseShareLink(params)
+	if errMsg != "" {
+		fmt.Printf("%s失败: %s\n", baidupcs.OperationShareFileSavetoLocal, errMsg)
+		return
+	}
+	runShareTransfer(GetBaiduPCS(), link, featureStr, code, opt)
+}
+
+func runShareTransfer(pcs *baidupcs.BaiduPCS, link, featureStr, code string, opt *baidupcs.TransferOption) {
+	tokens, errMsg := accessShare(pcs, link, featureStr, code)
+	if errMsg != "" {
+		fmt.Printf("%s失败: %s\n", baidupcs.OperationShareFileSavetoLocal, errMsg)
 		return
 	}
 	featureMap := map[string]string{
@@ -87,6 +124,10 @@ func RunShareTransfer(params []string, opt *baidupcs.TransferOption) {
 		"app_id":   baidupcs.PanAppID,
 		"shorturl": featureStr[1:],
 		"channel":  "chunlei",
+	}
+	if opt.List {
+		runShareFileList(pcs, featureStr, tokens, featureMap)
+		return
 	}
 	queryShareInfoUrl := pcs.GenerateShareQueryURL("list", featureMap).String()
 	transMetas := pcs.ExtractShareInfo(queryShareInfoUrl, tokens["shareid"], tokens["share_uk"], tokens["bdstoken"])

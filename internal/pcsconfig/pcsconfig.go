@@ -46,20 +46,22 @@ type PCSConfig struct {
 	MaxDownloadRate int64 `json:"max_download_rate"` // 限制最大下载速度
 	MaxUploadRate   int64 `json:"max_upload_rate"`   // 限制最大上传速度
 
-	UserAgent      string `json:"user_agent"`           // 浏览器标识
-	PCSUA          string `json:"pcs_ua"`               // PCS浏览器标识
-	PCSAddr        string `json:"pcs_addr"`             // PCS服务器域名
-	PanUA          string `json:"pan_ua"`               // PAN浏览器标识
-	SaveDir        string `json:"savedir"`              // 下载储存路径
-	EnableHTTPS    bool   `json:"enable_https"`         // 启用https
-	FixPCSAddr     bool   `json:"fix_pcs_addr"`         //上传不使用动态PCS服务器域名
-	ForceLogin     string `json:"force_login_username"` // 强制登录
-	Proxy          string `json:"proxy"`                // 代理
-	ProxyHostnames string `json:"proxy_hostnames"`      // 走代理的域名范围
-	LocalAddrs     string `json:"local_addrs"`          // 本地网卡地址
-	NoCheck        bool   `json:"no_check"`             // 禁用下载md5校验
-	IgnoreIllegal  bool   `json:"ignore_illegal"`       // 禁用上传文件名非法字符检查
-	UPolicy        string `json:"u_policy"`             // 上传重名文件处理策略
+	UserAgent      string `json:"user_agent"`            // 浏览器标识
+	PCSUA          string `json:"pcs_ua"`                // PCS浏览器标识
+	PCSAddr        string `json:"pcs_addr"`              // PCS服务器域名
+	PanUA          string `json:"pan_ua"`                // PAN浏览器标识
+	SaveDir        string `json:"savedir"`               // 下载储存路径
+	SavePrefix     string `json:"save_prefix,omitempty"` // 下载子目录，留空沿用账号目录
+	EnableHTTPS    bool   `json:"enable_https"`          // 启用https
+	FixPCSAddr     bool   `json:"fix_pcs_addr"`          //上传不使用动态PCS服务器域名
+	ForceLogin     string `json:"force_login_username"`  // 强制登录
+	Proxy          string `json:"proxy"`                 // 代理
+	ProxyHostnames string `json:"proxy_hostnames"`       // 走代理的域名范围
+	LocalAddrs     string `json:"local_addrs"`           // 本地网卡地址
+	PreferIPv6     bool   `json:"prefer_ipv6"`           // 优先使用IPv6地址
+	NoCheck        bool   `json:"no_check"`              // 禁用下载md5校验
+	IgnoreIllegal  bool   `json:"ignore_illegal"`        // 禁用上传文件名非法字符检查
+	UPolicy        string `json:"u_policy"`              // 上传重名文件处理策略
 
 	configFilePath string
 	configFile     *os.File
@@ -168,6 +170,8 @@ func (c *PCSConfig) init() error {
 	requester.SetProxyHostnameRules(c.ProxyHostnames)
 	// 设置本地网卡地址
 	requester.SetLocalTCPAddrList(strings.Split(c.LocalAddrs, ",")...)
+	// 设置是否优先使用IPv6地址
+	requester.SetPreferIPv6(c.PreferIPv6)
 
 	return nil
 }
@@ -225,6 +229,10 @@ func (c *PCSConfig) loadConfigFromFile() (err error) {
 	if err != nil {
 		return ErrConfigContentsParseError
 	}
+	if !validSavePrefix(c.SavePrefix) {
+		pcsConfigVerbose.Warn("save_prefix 不是有效的单个目录名，已回退到 UID_用户名")
+		c.SavePrefix = ""
+	}
 	return nil
 }
 
@@ -242,6 +250,7 @@ func (c *PCSConfig) InitDefaultConfig() {
 	c.EnableHTTPS = true
 	c.NoCheck = true
 	c.UPolicy = baidupcs.SkipPolicy
+	c.SavePrefix = ""
 	c.Proxy = ""
 	c.LocalAddrs = ""
 	c.IgnoreIllegal = true

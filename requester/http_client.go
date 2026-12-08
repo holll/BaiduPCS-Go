@@ -19,9 +19,7 @@ type HTTPClient struct {
 // 预设了一些配置
 func NewHTTPClient() *HTTPClient {
 	h := &HTTPClient{
-		Client: http.Client{
-			Timeout: 50 * time.Second,
-		},
+		Timeout:   50 * time.Second,
 		UserAgent: UserAgent,
 	}
 	h.Client.Jar, _ = cookiejar.New(nil)

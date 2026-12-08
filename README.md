@@ -291,7 +291,9 @@ iikira/BaiduPCS-Go was largely inspired by [GangZhuo/BaiduPCS](https://github.co
 
 
 # 编译/交叉编译 说明
-设置好 GOOS 和 GOARCH 环境变量,
+从源码构建需要 Go 1.27.4 或更新版本。使用 Go 1.27 构建的 macOS 程序需要 macOS 13 Ventura 或更新版本。
+
+交叉编译时设置 GOOS 和 GOARCH 环境变量：
 
 运行 go tool dist list 查看所有支持的 GOOS/GOARCH
 
@@ -306,6 +308,10 @@ set GOARCH=386
 set CGO_ENABLED=0
 go build
 ```
+
+## GitHub Actions 发布构建
+
+推送 `vX.Y.Z` 或 `vX.Y.Z-rc.N` 格式的标签（例如 `v4.0.2-rc.1`）后，[CI](.github/workflows/main.yml) 会把完整标签写入 `--version`，并为各平台生成 `BaiduPCS-Go-<标签>-<系统>-<架构>.zip`。在 GitHub 发布该标签的 Release 后，工作流会把 ZIP 附到 Release；仅推送标签不会自动创建 Release。发布 RC 时请在 GitHub 选择 **Set as a pre-release**。
 
 # 下载/运行 说明
 
@@ -765,11 +771,14 @@ BaiduPCS-Go mv /我的资源/1.mp4 /我的资源/3.mp4
 
 ## 转存文件/目录
 ```
-# 转存分享链接里的文件到当前目录:
-BaiduPCS-Go transfer <分享链接> <提取码>
+# 转存分享链接里的文件到当前目录；公开分享可省略提取码
+BaiduPCS-Go transfer <分享链接> [提取码]
+
+# 只查看分享清单（含子目录），不转存或下载
+BaiduPCS-Go transfer --list <分享链接> [提取码]
 ```
 
-注意: 转存文件保存到当前工作目录下, 不支持指定.
+转存文件保存到当前网盘工作目录。`--list` 输出一行以 `SHARE-LIST-JSON ` 开头的清单；达到遍历上限或部分子目录读取失败时，清单的 `complete` 为 `false`，不代表分享的全部内容。
 
 #### 例子
 ```
@@ -962,8 +971,14 @@ BaiduPCS-Go config set -h
 # 设置下载文件的储存目录
 BaiduPCS-Go config set -savedir D:/Downloads
 
+# 将账号下载子目录改成固定名称；传入空字符串可恢复默认的 UID_用户名
+BaiduPCS-Go config set --save_prefix=archive
+
 # 设置下载最大并发量为 15
 BaiduPCS-Go config set -max_parallel 15
+
+# 新建双栈连接时优先尝试 IPv6，失败回退到 IPv4（默认关闭）
+BaiduPCS-Go config set --prefer_ipv6=true
 
 # 组合设置
 BaiduPCS-Go config set -max_parallel 150 -savedir D:/Downloads

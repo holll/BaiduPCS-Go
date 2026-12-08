@@ -19,7 +19,7 @@ import (
 	"github.com/qjfoidnh/BaiduPCS-Go/internal/pcscommand"
 	"github.com/qjfoidnh/BaiduPCS-Go/internal/pcsconfig"
 	"github.com/qjfoidnh/BaiduPCS-Go/internal/pcsfunctions/pcsdownload"
-	_ "github.com/qjfoidnh/BaiduPCS-Go/internal/pcsinit"
+	"github.com/qjfoidnh/BaiduPCS-Go/internal/pcsinit"
 	"github.com/qjfoidnh/BaiduPCS-Go/internal/pcsupdate"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsliner"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsliner/args"
@@ -1334,18 +1334,17 @@ func main() {
 		{
 			Name:      "transfer",
 			Usage:     "转存文件/目录",
-			UsageText: app.Name + " transfer <分享链接> <提取码>(如果有)",
+			UsageText: app.Name + " transfer [--list] <分享链接> [提取码]",
 			Category:  "百度网盘",
 			Before:    reloadFn,
 			Description: `
-			转存文件/目录
-	如果没有提取码或为整合式链接，则第二个位置留空；只能转存到当前网盘目录下，
-	分享链接支持常规百度云链接, 支持长短秒传链接
-	
+	转存分享的文件或目录到当前网盘目录，或用 --list 只查看分享清单。
+	支持百度网盘分享链接；公开链接或已带 pwd 的链接不必单独传入提取码。
+
 	实例：
 	BaiduPCS-Go transfer pan.baidu.com/s/1VYzSl7465sdrQXe8GT5RdQ 704e
-	BaiduPCS-Go transfer https://pan.baidu.com/s/1VYzSl7465sdrQXe8GT5RdQ 704e
 	BaiduPCS-Go transfer https://pan.baidu.com/s/1VYzSl7465sdrQXe8GT5RdQ?pwd=704e
+	BaiduPCS-Go transfer --list https://pan.baidu.com/s/1VYzSl7465sdrQXe8GT5RdQ?pwd=704e
 
 	`,
 			Action: func(c *cli.Context) error {
@@ -1358,6 +1357,7 @@ func main() {
 					Collect:  c.Bool("collect"),
 					Rname:    c.Bool("rname"),
 					FsID:     c.String("fs_id"),
+					List:     c.Bool("list"),
 				}
 				pcscommand.RunShareTransfer(c.Args(), opt)
 				return nil
@@ -1366,6 +1366,10 @@ func main() {
 				cli.BoolFlag{
 					Name:  "download",
 					Usage: "转存后直接下载到本地默认目录",
+				},
+				cli.BoolFlag{
+					Name:  "list",
+					Usage: "只列出分享文件清单（单行 SHARE-LIST-JSON，含子目录），不转存",
 				},
 				cli.BoolFlag{
 					Name:  "collect",
@@ -1796,6 +1800,11 @@ func main() {
 							return nil
 						}
 
+						if c.IsSet("save_prefix") {
+							if err := pcsconfig.Config.SetSavePrefix(c.String("save_prefix")); err != nil {
+								return cli.NewExitError(err.Error(), 1)
+							}
+						}
 						if c.IsSet("appid") {
 							pcsconfig.Config.SetAppID(c.Int("appid"))
 						}
@@ -1875,6 +1884,9 @@ func main() {
 						if c.IsSet("local_addrs") {
 							pcsconfig.Config.SetLocalAddrs(c.String("local_addrs"))
 						}
+						if c.IsSet("prefer_ipv6") {
+							pcsconfig.Config.SetPreferIPv6(c.Bool("prefer_ipv6"))
+						}
 
 						err := pcsconfig.Config.Save()
 						if err != nil {
@@ -1923,6 +1935,10 @@ func main() {
 						cli.StringFlag{
 							Name:  "savedir",
 							Usage: "下载文件的储存目录",
+						},
+						cli.StringFlag{
+							Name:  "save_prefix",
+							Usage: "固定下载子目录名（单个目录名，不使用模板），留空沿用 UID_用户名",
 						},
 						cli.BoolFlag{
 							Name:  "enable_https",
@@ -1975,6 +1991,10 @@ func main() {
 						cli.StringFlag{
 							Name:  "local_addrs",
 							Usage: "设置本地网卡地址, 多个地址用逗号隔开",
+						},
+						cli.BoolFlag{
+							Name:  "prefer_ipv6",
+							Usage: "域名同时有AAAA/A记录时优先使用IPv6地址 (多数Linux默认IPv4优先)",
 						},
 					},
 				},
@@ -2033,7 +2053,7 @@ func main() {
 					Name:  "showtime",
 					Usage: "显示当前时间(北京时间)",
 					Action: func(c *cli.Context) error {
-						fmt.Printf(pcstime.BeijingTimeOption("printLog"))
+						fmt.Print(pcstime.BeijingTimeOption("printLog"))
 						return nil
 					},
 				},
@@ -2165,6 +2185,7 @@ func main() {
 
 	sort.Sort(cli.FlagsByName(app.Flags))
 	sort.Sort(cli.CommandsByName(app.Commands))
+	pcsinit.AddHelp(app)
 
 	app.Run(os.Args)
 }

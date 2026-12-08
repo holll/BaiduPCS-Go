@@ -1,6 +1,7 @@
 package escaper
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -39,12 +40,7 @@ func EscapeByRuneFunc(s string, runeFunc RuneFunc) string {
 // Escape 转义指定的escapeRunes, 在escapeRunes的前面加上一个反斜杠
 func Escape(s string, escapeRunes []rune) string {
 	return EscapeByRuneFunc(s, func(r rune) bool {
-		for k := range escapeRunes {
-			if escapeRunes[k] == r {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(escapeRunes, r)
 	})
 }
 

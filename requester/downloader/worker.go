@@ -29,6 +29,7 @@ type (
 		writerAt     io.WriterAt
 		writeMu      *sync.Mutex
 		execMu       sync.Mutex
+		bufferPool   *sync.Pool // fixed-size pool shared only by workers of this download
 
 		pauseChan              chan struct{}
 		workerCancelFunc       context.CancelFunc
@@ -148,16 +149,16 @@ func (wer *Worker) Pause() {
 		return
 	}
 
-	if wer.status.statusCode == StatusCodePaused {
+	if wer.status.StatusCode() == StatusCodePaused {
 		return
 	}
 	wer.pauseChan <- struct{}{}
-	wer.status.statusCode = StatusCodePaused
+	wer.status.SetStatusCode(StatusCodePaused)
 }
 
 // Resume 恢复下载
 func (wer *Worker) Resume() {
-	if wer.status.statusCode != StatusCodePaused {
+	if wer.status.StatusCode() != StatusCodePaused {
 		return
 	}
 	go wer.Execute()
@@ -191,12 +192,12 @@ func (wer *Worker) Reset() {
 
 // Canceled 是否已经取消
 func (wer *Worker) Canceled() bool {
-	return wer.status.statusCode == StatusCodeCanceled
+	return wer.status.StatusCode() == StatusCodeCanceled
 }
 
 // Completed 是否已经完成
 func (wer *Worker) Completed() bool {
-	switch wer.status.statusCode {
+	switch wer.status.StatusCode() {
 	case StatusCodeSucceeded, StatusCodeCanceled:
 		return true
 	default:
@@ -206,7 +207,7 @@ func (wer *Worker) Completed() bool {
 
 // Failed 是否失败
 func (wer *Worker) Failed() bool {
-	switch wer.status.statusCode {
+	switch wer.status.StatusCode() {
 	case StatusCodeFailed, StatusCodeInternalError, StatusCodeTooManyConnections, StatusCodeNetError:
 		return true
 	default:
@@ -216,7 +217,7 @@ func (wer *Worker) Failed() bool {
 
 // ClearStatus 清空状态
 func (wer *Worker) ClearStatus() {
-	wer.status.statusCode = StatusCodeInit
+	wer.status.SetStatusCode(StatusCodeInit)
 }
 
 // Err 返回worker错误
@@ -231,11 +232,11 @@ func (wer *Worker) Execute() {
 	wer.execMu.Lock()
 	defer wer.execMu.Unlock()
 
-	wer.status.statusCode = StatusCodeInit
+	wer.status.SetStatusCode(StatusCodeInit)
 	single := wer.acceptRanges == ""
 
 	// 如果已暂停, 退出
-	if wer.status.statusCode == StatusCodePaused {
+	if wer.status.StatusCode() == StatusCodePaused {
 		return
 	}
 
@@ -245,7 +246,7 @@ func (wer *Worker) Execute() {
 			if rlen < 0 {
 				pcsverbose.Verbosef("DEBUG: RangeLen is negative at begin: %v, %d\n", wer.wrange, wer.wrange.Len())
 			}
-			wer.status.statusCode = StatusCodeSucceeded
+			wer.status.SetStatusCode(StatusCodeSucceeded)
 			return
 		}
 	}
@@ -264,7 +265,7 @@ func (wer *Worker) Execute() {
 		header["Range"] = fmt.Sprintf("%s=%d-%d", wer.acceptRanges, wer.wrange.LoadBegin(), wer.wrange.LoadEnd()-1)
 	}
 
-	wer.status.statusCode = StatusCodePending
+	wer.status.SetStatusCode(StatusCodePending)
 
 	var resp *http.Response
 	if wer.firstResp != nil {
@@ -282,7 +283,7 @@ func (wer *Worker) Execute() {
 		}
 	}
 	if wer.err != nil {
-		wer.status.statusCode = StatusCodeNetError
+		wer.status.SetStatusCode(StatusCodeNetError)
 		return
 	}
 
@@ -295,20 +296,20 @@ func (wer *Worker) Execute() {
 	case 403: // Forbidden
 		fallthrough
 	case 404: // file block not exists
-		wer.status.statusCode = StatusCodeInternalError
 		wer.err = errors.New(resp.Status)
+		wer.status.SetStatusCode(StatusCodeInternalError)
 		return
 	case 406: // Not Acceptable
-		wer.status.statusCode = StatusCodeNetError
 		wer.err = errors.New(resp.Status)
+		wer.status.SetStatusCode(StatusCodeNetError)
 		return
 	case 429, 509: // Too Many Requests
-		wer.status.SetStatusCode(StatusCodeTooManyConnections)
 		wer.err = errors.New(resp.Status)
+		wer.status.SetStatusCode(StatusCodeTooManyConnections)
 		return
 	default:
-		wer.status.statusCode = StatusCodeNetError
 		wer.err = fmt.Errorf("unexpected http status code, %d, %s", resp.StatusCode, resp.Status)
+		wer.status.SetStatusCode(StatusCodeNetError)
 		return
 	}
 
@@ -320,8 +321,8 @@ func (wer *Worker) Execute() {
 	if !single {
 		// 检查请求长度
 		if contentLength != rangeLength && wer.firstResp == nil { // 跳过检查第一个连接
-			wer.status.statusCode = StatusCodeNetError
 			wer.err = fmt.Errorf("Content-Length is unexpected: %d, need %d", contentLength, rangeLength)
+			wer.status.SetStatusCode(StatusCodeNetError)
 			return
 		}
 		// 检查总大小
@@ -329,8 +330,8 @@ func (wer *Worker) Execute() {
 			total := ParseContentRange(resp.Header.Get("Content-Range"))
 			if total > 0 {
 				if total != wer.totalSize {
-					wer.status.statusCode = StatusCodeInternalError // 这里设置为内部错误, 强制停止下载
 					wer.err = fmt.Errorf("Content-Range total length is unexpected: %d, need %d", total, wer.totalSize)
+					wer.status.SetStatusCode(StatusCodeInternalError) // 这里设置为内部错误, 强制停止下载
 					return
 				}
 			}
@@ -338,24 +339,32 @@ func (wer *Worker) Execute() {
 	}
 
 	var (
-		buf       = cachepool.SyncPool.Get().([]byte)
+		buf       []byte
 		n, nn     int
 		n64, nn64 int64
 	)
-	defer cachepool.SyncPool.Put(buf)
+	if pool := wer.bufferPool; pool != nil {
+		buffer := pool.Get().(*[]byte)
+		defer pool.Put(buffer)
+		buf = *buffer
+	} else {
+		// Standalone workers historically use the shared pool.
+		buf = cachepool.SyncPool.Get().([]byte)
+		defer cachepool.SyncPool.Put(buf)
+	}
 
 	for {
 		select {
 		case <-workerCancelCtx.Done(): //取消
-			wer.status.statusCode = StatusCodeCanceled
+			wer.status.SetStatusCode(StatusCodeCanceled)
 			return
 		case <-resetCtx.Done(): //重设连接
-			wer.status.statusCode = StatusCodeReseted
+			wer.status.SetStatusCode(StatusCodeReseted)
 			return
 		case <-wer.pauseChan: //暂停
 			return
 		default:
-			wer.status.statusCode = StatusCodeDownloading
+			wer.status.SetStatusCode(StatusCodeDownloading)
 
 			// 初始化数据
 			var readErr error
@@ -386,8 +395,8 @@ func (wer *Worker) Execute() {
 
 				// 已完成 (未雨绸缪)
 				if rangeLength <= 0 {
-					wer.status.statusCode = StatusCodeCanceled
 					wer.err = errors.New("worker already complete")
+					wer.status.SetStatusCode(StatusCodeCanceled)
 					return
 				}
 
@@ -401,7 +410,7 @@ func (wer *Worker) Execute() {
 
 			// 写入数据
 			if wer.writerAt != nil {
-				wer.status.statusCode = StatusCodeWaitToWrite
+				wer.status.SetStatusCode(StatusCodeWaitToWrite)
 				if wer.writeMu != nil {
 					wer.writeMu.Lock() // 加锁, 减轻硬盘的压力
 				}
@@ -410,14 +419,14 @@ func (wer *Worker) Execute() {
 					if wer.writeMu != nil {
 						wer.writeMu.Unlock() //解锁
 					}
-					wer.status.statusCode = StatusCodeInternalError
+					wer.status.SetStatusCode(StatusCodeInternalError)
 					return
 				}
 
 				if wer.writeMu != nil {
 					wer.writeMu.Unlock() //解锁
 				}
-				wer.status.statusCode = StatusCodeDownloading
+				wer.status.SetStatusCode(StatusCodeDownloading)
 			}
 
 			// 更新下载统计数据
@@ -440,15 +449,15 @@ func (wer *Worker) Execute() {
 				case rlen <= 0:
 					// 下载完成
 					// 小于0可能是因为 worker 被 duplicate
-					wer.status.statusCode = StatusCodeSucceeded
+					wer.status.SetStatusCode(StatusCodeSucceeded)
 					if rlen < 0 {
 						pcsverbose.Verbosef("DEBUG: RangeLen is negative at end: %v, %d\n", wer.wrange, wer.wrange.Len())
 					}
 					return
 				default:
 					// 其他错误, 返回
-					wer.status.statusCode = StatusCodeFailed
 					wer.err = readErr
+					wer.status.SetStatusCode(StatusCodeFailed)
 					return
 				}
 			}

@@ -68,7 +68,7 @@ func (cp *cachePool) Delete(id int32) {
 }
 
 func (cp *cachePool) DeleteAll() {
-	cp.cachepool.Range(func(k interface{}, _ interface{}) bool {
+	cp.cachepool.Range(func(k any, _ any) bool {
 		cp.Delete(k.(int32))
 		return true
 	})

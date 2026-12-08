@@ -6,23 +6,23 @@ import (
 
 type (
 	DataExpires interface {
-		Data() interface{}
+		Data() any
 		Expires
 	}
 
 	dataExpires struct {
-		data interface{}
+		data any
 		Expires
 	}
 )
 
-func NewDataExpires(data interface{}, dur time.Duration) DataExpires {
+func NewDataExpires(data any, dur time.Duration) DataExpires {
 	return &dataExpires{
 		data:    data,
 		Expires: NewExpires(dur),
 	}
 }
 
-func (de *dataExpires) Data() interface{} {
+func (de *dataExpires) Data() any {
 	return de.data
 }

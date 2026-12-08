@@ -8,7 +8,8 @@ import (
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsliner"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester"
 	"image/png"
-	"io/ioutil"
+	"os"
+
 	"strings"
 )
 
@@ -26,7 +27,7 @@ func handleVerifyImg(imgURL string) (savePath string, err error) {
 
 	savePath = pcscaptcha.CaptchaPath()
 
-	return savePath, ioutil.WriteFile(savePath, imgContents, 0777)
+	return savePath, os.WriteFile(savePath, imgContents, 0777)
 }
 
 // RunLogin 登录百度帐号
@@ -60,7 +61,7 @@ func RunLogin(username, password string) (bduss, ptoken, stoken string, cookies 
 	}()
 
 for_1:
-	for i := 0; i < 10; i++ {
+	for range 10 {
 	BEGIN:
 		lj := bc.BaiduLogin(username, password, vcode_raw, vcodestr)
 		switch lj.ErrInfo.No {
@@ -73,7 +74,7 @@ for_1:
 			fmt.Printf("\n")
 
 			var verifyType string
-			for et := 0; et < 3; et++ {
+			for et := range 3 {
 				verifyType, err = line.State.Prompt("请输入验证方式 (1 或 2) > ")
 				if err != nil {
 					return
@@ -104,7 +105,7 @@ for_1:
 			if strings.Contains(msg, "系统出错") {
 				return
 			}
-			for et := 0; et < 3; et++ {
+			for et := range 3 {
 				vcode, err = line.State.Prompt("请输入接收到的验证码 > ")
 				if err != nil {
 					return
@@ -126,10 +127,8 @@ for_1:
 				} else {
 					vcode_raw = ""
 					vcodestr = ""
-						goto BEGIN
+					goto BEGIN
 				}
-				// 登录成功
-				return nlj.Data.BDUSS, nlj.Data.PToken, nlj.Data.SToken, nlj.Data.CookieString, nil
 			}
 			break for_1
 		case "500001", "500002": // 验证码

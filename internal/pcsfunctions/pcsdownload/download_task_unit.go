@@ -83,15 +83,15 @@ const (
 )
 
 var (
-    panClient     *requester.HTTPClient
-    panClientOnce sync.Once
+	panClient     *requester.HTTPClient
+	panClientOnce sync.Once
 )
 
 func (dtu *DownloadTaskUnit) SetTaskInfo(info *taskframework.TaskInfo) {
 	dtu.taskInfo = info
 }
 
-func (dtu *DownloadTaskUnit) verboseInfof(format string, a ...interface{}) {
+func (dtu *DownloadTaskUnit) verboseInfof(format string, a ...any) {
 	if dtu.VerbosePrinter != nil {
 		dtu.VerbosePrinter.Infof(format, a...)
 	}
@@ -248,22 +248,22 @@ func (dtu *DownloadTaskUnit) download(downloadURL string, client *requester.HTTP
 
 // panHTTPClient 获取包含特定User-Agent的HTTPClient
 func (dtu *DownloadTaskUnit) panHTTPClient() *requester.HTTPClient {
-    panClientOnce.Do(func() {
-        panClient = pcsconfig.Config.PanHTTPClient()
-        panClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-            // 去掉 Referer
-            if !pcsconfig.Config.EnableHTTPS {
-                req.Header.Del("Referer")
-            }
-            if len(via) >= 10 {
-                return errors.New("stopped after 10 redirects")
-            }
-            return nil
-        }
-        panClient.SetTimeout(6 * time.Minute)
-        panClient.SetKeepAlive(true)
-    })
-    return panClient
+	panClientOnce.Do(func() {
+		panClient = pcsconfig.Config.PanHTTPClient()
+		panClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			// 去掉 Referer
+			if !pcsconfig.Config.EnableHTTPS {
+				req.Header.Del("Referer")
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		}
+		panClient.SetTimeout(6 * time.Minute)
+		panClient.SetKeepAlive(true)
+	})
+	return panClient
 }
 
 func (dtu *DownloadTaskUnit) handleError(result *taskframework.TaskUnitRunResult) {

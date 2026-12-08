@@ -49,7 +49,7 @@ func (tu *TestUnit) RetryWait() time.Duration {
 func TestTaskExecutor(t *testing.T) {
 	te := taskframework.NewTaskExecutor()
 	te.SetParallel(2)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		tu := TestUnit{
 			retry: false,
 		}

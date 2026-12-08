@@ -75,6 +75,7 @@ func (c *PCSConfig) PrintTable() {
 		[]string{"max_upload_rate", showMaxRate(c.MaxUploadRate), "", "限制最大上传速度, 0代表不限制"},
 		[]string{"max_upload_load", strconv.Itoa(c.MaxUploadLoad), "1 ~ 4", "同时进行上传文件的最大数量"},
 		[]string{"savedir", c.SaveDir, "", "下载文件的储存目录"},
+		[]string{"save_prefix", c.SavePrefix, "", "下载子目录名，留空沿用 UID_用户名"},
 		[]string{"enable_https", fmt.Sprint(c.EnableHTTPS), "true", "启用 https"},
 		[]string{"force_login_username", fmt.Sprint(c.ForceLogin), "留空", "强制登录指定用户名, 适用于tieba用户信息接口不可用的情况, 如登录正常请留空"},
 		[]string{"ignore_illegal", fmt.Sprint(c.IgnoreIllegal), "false", "关闭上传文件的文件名非法字符检查"},
@@ -88,6 +89,7 @@ func (c *PCSConfig) PrintTable() {
 		[]string{"proxy", c.Proxy, "", "设置代理, 支持 http/socks5 代理"},
 		[]string{"proxy_hostnames", c.ProxyHostnames, "", "设置走代理的域名范围, 多个域名以逗号分隔, 留空表示全部代理. 国外VPS遇上传问题可尝试代理pan.baidu.com回国"},
 		[]string{"local_addrs", c.LocalAddrs, "", "设置本地网卡地址, 多个地址用逗号隔开"},
+		[]string{"prefer_ipv6", fmt.Sprint(c.PreferIPv6), "false", "域名同时有AAAA/A记录时优先使用IPv6地址(多数Linux默认IPv4优先)"},
 	})
 	tb.Render()
 }

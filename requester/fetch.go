@@ -2,10 +2,10 @@ package requester
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/rio"
 	"io"
-	"io/ioutil"
 	"net/http"
 	"net/url"
 	"strings"
@@ -20,16 +20,16 @@ func HTTPGet(urlStr string) (body []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return ioutil.ReadAll(resp.Body)
+	return io.ReadAll(resp.Body)
 }
 
 // Req 参见 *HTTPClient.Req, 使用默认 http 客户端
-func Req(method string, urlStr string, post interface{}, header map[string]string) (resp *http.Response, err error) {
+func Req(method string, urlStr string, post any, header map[string]string) (resp *http.Response, err error) {
 	return DefaultClient.Req(method, urlStr, post, header)
 }
 
 // Fetch 参见 *HTTPClient.Fetch, 使用默认 http 客户端
-func Fetch(method string, urlStr string, post interface{}, header map[string]string) (body []byte, err error) {
+func Fetch(method string, urlStr string, post any, header map[string]string) (body []byte, err error) {
 	return DefaultClient.Fetch(method, urlStr, post, header)
 }
 
@@ -37,7 +37,12 @@ func Fetch(method string, urlStr string, post interface{}, header map[string]str
 // 根据给定的 method (GET, POST, HEAD, PUT 等等), urlStr (网址),
 // post (post 数据), header (header 请求头数据), 进行网站访问。
 // 返回值分别为 *http.Response, 错误信息
-func (h *HTTPClient) Req(method string, urlStr string, post interface{}, header map[string]string) (resp *http.Response, err error) {
+func (h *HTTPClient) Req(method string, urlStr string, post any, header map[string]string) (*http.Response, error) {
+	return h.ReqWithContext(context.Background(), method, urlStr, post, header)
+}
+
+// ReqWithContext is like Req but uses ctx for the lifetime of the request and response body.
+func (h *HTTPClient) ReqWithContext(ctx context.Context, method string, urlStr string, post any, header map[string]string) (resp *http.Response, err error) {
 	h.lazyInit()
 	var (
 		req           *http.Request
@@ -56,13 +61,13 @@ func (h *HTTPClient) Req(method string, urlStr string, post interface{}, header 
 				query.Set(k, value[k])
 			}
 			obody = strings.NewReader(query.Encode())
-		case map[string]interface{}:
+		case map[string]any:
 			query := url.Values{}
 			for k := range value {
 				query.Set(k, fmt.Sprint(value[k]))
 			}
 			obody = strings.NewReader(query.Encode())
-		case map[interface{}]interface{}:
+		case map[any]any:
 			query := url.Values{}
 			for k := range value {
 				query.Set(fmt.Sprint(k), fmt.Sprint(value[k]))
@@ -90,7 +95,7 @@ func (h *HTTPClient) Req(method string, urlStr string, post interface{}, header 
 			contentType = value.ContentType()
 		}
 	}
-	req, err = http.NewRequest(method, urlStr, obody)
+	req, err = http.NewRequestWithContext(ctx, method, urlStr, obody)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +130,7 @@ func (h *HTTPClient) Req(method string, urlStr string, post interface{}, header 
 // 根据给定的 method (GET, POST, HEAD, PUT 等等), urlStr (网址),
 // post (post 数据), header (header 请求头数据), 进行网站访问。
 // 返回值分别为 网站主体, 错误信息
-func (h *HTTPClient) Fetch(method string, urlStr string, post interface{}, header map[string]string) (body []byte, err error) {
+func (h *HTTPClient) Fetch(method string, urlStr string, post any, header map[string]string) (body []byte, err error) {
 	h.lazyInit()
 	resp, err := h.Req(method, urlStr, post, header)
 	if resp != nil {
@@ -135,5 +140,5 @@ func (h *HTTPClient) Fetch(method string, urlStr string, post interface{}, heade
 		return nil, err
 	}
 
-	return ioutil.ReadAll(resp.Body)
+	return io.ReadAll(resp.Body)
 }

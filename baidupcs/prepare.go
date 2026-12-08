@@ -48,7 +48,7 @@ func handleRespStatusError(operation string, resp *http.Response) pcserror.Error
 	return nil
 }
 
-func (pcs *BaiduPCS) sendReqReturnResp(rt reqType, op, method, urlStr string, post interface{}, header map[string]string) (resp *http.Response, pcsError pcserror.Error) {
+func (pcs *BaiduPCS) sendReqReturnResp(rt reqType, op, method, urlStr string, post any, header map[string]string) (resp *http.Response, pcsError pcserror.Error) {
 	if header == nil {
 		header = map[string]string{}
 	}
@@ -88,7 +88,7 @@ func (pcs *BaiduPCS) sendReqReturnResp(rt reqType, op, method, urlStr string, po
 	return resp, nil
 }
 
-func (pcs *BaiduPCS) sendReqReturnReadCloser(rt reqType, op, method, urlStr string, post interface{}, header map[string]string) (readCloser io.ReadCloser, pcsError pcserror.Error) {
+func (pcs *BaiduPCS) sendReqReturnReadCloser(rt reqType, op, method, urlStr string, post any, header map[string]string) (readCloser io.ReadCloser, pcsError pcserror.Error) {
 	resp, pcsError := pcs.sendReqReturnResp(rt, op, method, urlStr, post, header)
 	if pcsError != nil {
 		return
@@ -221,7 +221,7 @@ func (pcs *BaiduPCS) PrepareBDStoken() (dataReadCloser io.ReadCloser, pcsError p
 	pcs.lazyInit()
 	pcsURL := pcs.generatePanURL("gettemplatevariable", map[string]string{
 		"clienttype": "0",
-		"app_id":     string(pcs.appID),
+		"app_id":     strconv.Itoa(pcs.appID),
 		"fields":     `["bdstoken"]`,
 	})
 	dataReadCloser, pcsError = pcs.sendReqReturnReadCloser(reqTypePCS, OperationGetBDSToken, http.MethodGet, pcsURL.String(), nil, nil)

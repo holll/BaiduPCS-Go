@@ -8,14 +8,14 @@ import (
 type (
 	ChecksumWriter interface {
 		io.Writer
-		Sum() interface{}
+		Sum() any
 	}
 
 	ChecksumWriteUnit struct {
 		SliceEnd       int64
 		End            int64
-		SliceSum       interface{}
-		Sum            interface{}
+		SliceSum       any
+		Sum            any
 		OnlySliceSum   bool
 		ChecksumWriter ChecksumWriter
 
@@ -137,7 +137,7 @@ func (hc *hashChecksumWriter) Write(p []byte) (n int, err error) {
 	return hc.h.Write(p)
 }
 
-func (hc *hashChecksumWriter) Sum() interface{} {
+func (hc *hashChecksumWriter) Sum() any {
 	return hc.h.Sum(nil)
 }
 
@@ -151,6 +151,6 @@ func (hc *hash32ChecksumWriter) Write(p []byte) (n int, err error) {
 	return hc.h.Write(p)
 }
 
-func (hc *hash32ChecksumWriter) Sum() interface{} {
+func (hc *hash32ChecksumWriter) Sum() any {
 	return hc.h.Sum32()
 }

@@ -34,32 +34,32 @@ var (
 	ErrUnknownRangeGenMode = errors.New("Unknown RangeGenMode")
 )
 
-//Len 长度
+// Len 长度
 func (r *Range) Len() int64 {
 	return r.LoadEnd() - r.LoadBegin()
 }
 
-//LoadBegin 读取Begin, 原子操作
+// LoadBegin 读取Begin, 原子操作
 func (r *Range) LoadBegin() int64 {
 	return atomic.LoadInt64(&r.Begin)
 }
 
-//AddBegin 增加Begin, 原子操作
+// AddBegin 增加Begin, 原子操作
 func (r *Range) AddBegin(i int64) (newi int64) {
 	return atomic.AddInt64(&r.Begin, i)
 }
 
-//LoadEnd 读取End, 原子操作
+// LoadEnd 读取End, 原子操作
 func (r *Range) LoadEnd() int64 {
 	return atomic.LoadInt64(&r.End)
 }
 
-//StoreBegin 储存End, 原子操作
+// StoreBegin 储存End, 原子操作
 func (r *Range) StoreBegin(end int64) {
 	atomic.StoreInt64(&r.Begin, end)
 }
 
-//StoreEnd 储存End, 原子操作
+// StoreEnd 储存End, 原子操作
 func (r *Range) StoreEnd(end int64) {
 	atomic.StoreInt64(&r.End, end)
 }
@@ -69,7 +69,7 @@ func (r *Range) ShowDetails() string {
 	return fmt.Sprintf("{%d-%d}", r.LoadBegin(), r.LoadEnd())
 }
 
-//Len 获取所有的Range的剩余长度
+// Len 获取所有的Range的剩余长度
 func (rl *RangeList) Len() int64 {
 	var l int64
 	for _, wrange := range *rl {
@@ -135,10 +135,7 @@ func (gen *RangeListGen) LoadBlockSize() (blockSize int64) {
 	switch gen.rangeGenMode {
 	case RangeGenMode_Default:
 		if gen.blockSize <= 0 {
-			gen.blockSize = (gen.total - gen.begin) / int64(gen.parallel)
-			if gen.blockSize < 256 * converter.KB {
-				gen.blockSize = 256 * converter.KB
-			}
+			gen.blockSize = max((gen.total-gen.begin)/int64(gen.parallel), 256*converter.KB)
 		}
 		blockSize = gen.blockSize
 	case RangeGenMode_BlockSize:
@@ -202,10 +199,7 @@ func (gen *RangeListGen) GenRange() (index int, r *Range) {
 		}
 
 		gen.count++
-		end = gen.begin + gen.blockSize
-		if end >= gen.total {
-			end = gen.total
-		}
+		end = min(gen.begin+gen.blockSize, gen.total)
 		r = &Range{
 			Begin: gen.begin,
 			End:   end,

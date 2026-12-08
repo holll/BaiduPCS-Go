@@ -38,7 +38,7 @@ func (pv *PCSVerbose) Info(l string) {
 }
 
 // Infof 提示, 格式输出
-func (pv *PCSVerbose) Infof(format string, a ...interface{}) {
+func (pv *PCSVerbose) Infof(format string, a ...any) {
 	Verbosef("DEBUG: %s INFO: %s", pv.Module, fmt.Sprintf(format, a...))
 }
 
@@ -48,12 +48,12 @@ func (pv *PCSVerbose) Warn(l string) {
 }
 
 // Warnf 警告, 格式输出
-func (pv *PCSVerbose) Warnf(format string, a ...interface{}) {
+func (pv *PCSVerbose) Warnf(format string, a ...any) {
 	Verbosef("DEBUG: %s WARN: %s", pv.Module, fmt.Sprintf(format, a...))
 }
 
 // Verbosef 调试格式输出
-func Verbosef(format string, a ...interface{}) (n int, err error) {
+func Verbosef(format string, a ...any) (n int, err error) {
 	if IsVerbose {
 		for _, Output := range Outputs {
 			n1, err := fmt.Fprintf(Output, TimePrefix()+" "+format, a...)
@@ -67,7 +67,7 @@ func Verbosef(format string, a ...interface{}) (n int, err error) {
 }
 
 // Verboseln 调试输出一行
-func Verboseln(a ...interface{}) (n int, err error) {
+func Verboseln(a ...any) (n int, err error) {
 	if IsVerbose {
 		for _, Output := range Outputs {
 			n1, err := fmt.Fprint(Output, TimePrefix()+" ")

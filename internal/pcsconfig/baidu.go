@@ -22,7 +22,7 @@ var (
 	ErrBaiduUserNotFound = errors.New("baidu user not found")
 )
 
-//BaiduBase Baidu基
+// BaiduBase Baidu基
 type BaiduBase struct {
 	UID  uint64 `json:"uid"`  // 百度ID对应的uid
 	Name string `json:"name"` // 真实ID
@@ -68,7 +68,15 @@ func (baidu *Baidu) BaiduPCS() *baidupcs.BaiduPCS {
 // GetSavePath 根据提供的网盘文件路径 pcspath, 返回本地储存路径,
 // 返回绝对路径, 获取绝对路径出错时才返回相对路径...
 func (baidu *Baidu) GetSavePath(pcspath string) string {
-	dirStr := filepath.Join(Config.SaveDir, fmt.Sprintf("%d_%s", baidu.UID, converter.TrimPathInvalidChars(baidu.Name)), pcspath)
+	return baidu.getSavePath(Config, pcspath)
+}
+
+func (baidu *Baidu) getSavePath(config *PCSConfig, pcspath string) string {
+	prefix := config.SavePrefix
+	if prefix == "" || !validSavePrefix(prefix) {
+		prefix = fmt.Sprintf("%d_%s", baidu.UID, converter.TrimPathInvalidChars(baidu.Name))
+	}
+	dirStr := filepath.Join(config.SaveDir, prefix, pcspath)
 	dir, err := filepath.Abs(dirStr)
 	if err != nil {
 		dir = filepath.Clean(dirStr)
@@ -95,10 +103,8 @@ func NewUserInfoByBDUSS(bduss string) (b *Baidu, err error) {
 	}
 
 	b = &Baidu{
-		BaiduBase: BaiduBase{
-			UID:  t.Baidu.UID,
-			Name: t.Baidu.Name,
-		},
+		UID:     t.Baidu.UID,
+		Name:    t.Baidu.Name,
 		Sex:     t.Baidu.Sex,
 		Age:     t.Baidu.Age,
 		BDUSS:   bduss,
@@ -110,10 +116,8 @@ func NewUserInfoByBDUSS(bduss string) (b *Baidu, err error) {
 // NewUserInfoByInput 不检测BDUSS有效性, 手动设置百度详细信息 (只适用tieba.baidu.com用户信息接口不可用的情况)
 func NewUserInfoByInput(bduss, name string) (b *Baidu, err error) {
 	b = &Baidu{
-		BaiduBase: BaiduBase{
-			UID:  24,
-			Name: name,
-		},
+		UID:     24,
+		Name:    name,
 		Sex:     "default",
 		Age:     24,
 		BDUSS:   bduss,

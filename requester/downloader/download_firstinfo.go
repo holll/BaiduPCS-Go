@@ -63,7 +63,7 @@ func (dfi *DownloadFirstInfo) ToMapByReflect() map[string]string {
 	ve := reflect.ValueOf(dfi).Elem()
 	n := te.NumField()
 	m := map[string]string{}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		f := te.Field(i)
 		m[f.Name] = fmt.Sprint(ve.Field(i).Interface())
 	}

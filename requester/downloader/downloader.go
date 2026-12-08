@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil"
-	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/cachepool"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/converter"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/waitgroup"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsverbose"
@@ -181,6 +180,9 @@ func (der *Downloader) SelectBlockSizeAndInitRangeGen(single bool, status *trans
 
 // SelectCacheSize 获取合适的 cacheSize
 func (der *Downloader) SelectCacheSize(confCacheSize int, blockSize int64) (cacheSize int) {
+	if confCacheSize <= 0 {
+		confCacheSize = CacheSize
+	}
 	if blockSize > 0 && int64(confCacheSize) > blockSize {
 		// 如果 cache size 过高, 则调低
 		cacheSize = int(blockSize)
@@ -379,7 +381,7 @@ func (der *Downloader) Execute() error {
 	}
 
 	cacheSize := der.SelectCacheSize(der.config.CacheSize, blockSize) // 实际下载缓存
-	cachepool.SetSyncPoolSize(cacheSize)                              // 调整pool大小
+	bufferPool := newDownloadBufferPool(cacheSize)
 
 	pcsverbose.Verbosef("DEBUG: download task CREATED: parallel: %d, cache size: %d\n", parallel, cacheSize)
 
@@ -427,6 +429,7 @@ func (der *Downloader) Execute() error {
 		}
 
 		worker := NewWorker(k, loadBalancer.URL, writer)
+		worker.bufferPool = bufferPool
 		worker.SetClient(der.client)
 		worker.SetWriteMutex(writeMu)
 		worker.SetReferer(loadBalancer.Referer)

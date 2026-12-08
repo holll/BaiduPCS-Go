@@ -3,7 +3,6 @@ package expires
 import (
 	"fmt"
 	"time"
-	_ "unsafe" // for go:linkname
 )
 
 type (
@@ -20,12 +19,9 @@ type (
 	}
 )
 
-//go:linkname stripMono time.(*Time).stripMono
-func stripMono(t *time.Time)
-
-// StripMono strip monotonic clocks
+// StripMono removes the monotonic clock reading without changing wall time.
 func StripMono(t *time.Time) {
-	stripMono(t)
+	*t = t.Round(0)
 }
 
 func NewExpires(dur time.Duration) Expires {

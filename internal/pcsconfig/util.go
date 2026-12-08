@@ -19,11 +19,8 @@ func AverageParallel(parallel, downloadLoad int) int {
 }
 
 func stripPerSecond(sizeStr string) string {
-	i := strings.LastIndex(sizeStr, "/")
-	if i < 0 {
-		return sizeStr
-	}
-	return sizeStr[:i]
+	size, _, _ := strings.CutLast(sizeStr, "/")
+	return size
 }
 
 func showMaxRate(size int64) string {

@@ -5,17 +5,18 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs/expires"
-	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs/expires/cachemap"
-	"github.com/rs/dnscache"
 	mathrand "math/rand"
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs/expires"
+	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs/expires/cachemap"
+	"github.com/rs/dnscache"
 )
 
 const (
@@ -24,7 +25,8 @@ const (
 )
 
 var (
-	localTCPAddrList = []*net.TCPAddr{}
+	localTCPAddrList atomic.Pointer[[]*net.TCPAddr]
+	preferIPv6       atomic.Bool
 
 	// ProxyAddr 代理地址
 	ProxyAddr string
@@ -58,7 +60,12 @@ func SetLocalTCPAddrList(ips ...string) {
 			IP: p,
 		})
 	}
-	localTCPAddrList = list
+	localTCPAddrList.Store(&list)
+}
+
+// SetPreferIPv6 设置新 TCP 连接是否优先尝试 IPv6；不可用时回退到 IPv4。
+func SetPreferIPv6(b bool) {
+	preferIPv6.Store(b)
 }
 
 func proxyFunc(req *http.Request) (*url.URL, error) {
@@ -78,20 +85,22 @@ func proxyFunc(req *http.Request) (*url.URL, error) {
 }
 
 func getLocalTCPAddr() *net.TCPAddr {
-	if len(localTCPAddrList) == 0 {
+	addrs := localTCPAddrList.Load()
+	if addrs == nil || len(*addrs) == 0 {
 		return nil
 	}
-	i := mathrand.Intn(len(localTCPAddrList))
-	return localTCPAddrList[i]
+	return (*addrs)[mathrand.Intn(len(*addrs))]
 }
 
 func getDialer() *net.Dialer {
-	return &net.Dialer{
+	d := &net.Dialer{
 		Timeout:   30 * time.Second,
 		KeepAlive: 30 * time.Second,
-		LocalAddr: getLocalTCPAddr(),
-		DualStack: true,
 	}
+	if addr := getLocalTCPAddr(); addr != nil {
+		d.LocalAddr = addr
+	}
+	return d
 }
 
 func checkProxyAddr(proxyAddr string) (u *url.URL, err error) {
@@ -127,8 +136,9 @@ func SetProxyHostnameRules(hostnames string) {
 
 // SetTCPHostBind 设置host绑定ip
 func SetTCPHostBind(host, ip string) {
-	tcpCache.Store(host, expires.NewDataExpires(net.ParseIP(ip), MaxDuration))
-	return
+	if parsed := net.ParseIP(ip); parsed != nil {
+		tcpCache.Store(host, expires.NewDataExpires([]net.IP{parsed}, MaxDuration))
+	}
 }
 
 func getServerName(address string) string {
@@ -139,70 +149,110 @@ func getServerName(address string) string {
 	return host
 }
 
-// resolveTCPHost
-// 解析的tcpaddr没有port!!!
-func resolveTCPHost(ctx context.Context, host string) (ip net.IP, err error) {
-	// host 已是字面量 IP 时直接返回，无需 DNS 查询
+func resolveTCPHost(ctx context.Context, host string) (ips []net.IP, err error) {
 	if parsed := net.ParseIP(host); parsed != nil {
-		return parsed, nil
+		return []net.IP{parsed}, nil
 	}
 
-	// 标准库 DNS 偶发 panic 时转为 error，避免进程崩溃
+	// 标准库 DNS 偶发 panic 时转为 error，避免进程崩溃。
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("dns lookup panic for %q: %v", host, r)
 		}
 	}()
 
-	dnsLookupMu.Lock()
-	addrs, lookupErr := dnsResolver.LookupHost(ctx, host)
-	dnsLookupMu.Unlock()
-	if lookupErr != nil {
-		return nil, lookupErr
+	addrs, err := lookupTCPHost(ctx, host)
+	if err != nil {
+		return nil, err
 	}
-	if len(addrs) == 0 {
+	ips = make([]net.IP, 0, len(addrs))
+	for _, addr := range addrs {
+		if ip := net.ParseIP(addr); ip != nil {
+			ips = append(ips, ip)
+		}
+	}
+	if len(ips) == 0 {
 		return nil, fmt.Errorf("no IP addresses found for host %q", host)
 	}
-
-	ip = net.ParseIP(addrs[0])
-	if ip == nil {
-		return nil, fmt.Errorf("invalid IP address %q for host %q", addrs[0], host)
-	}
-	return ip, nil
+	return ips, nil
 }
 
-func dialContext(ctx context.Context, network, address string) (conn net.Conn, err error) {
-	switch network {
-	case "tcp", "tcp4", "tcp6":
-		host, portStr, err := net.SplitHostPort(address)
-		if err != nil {
-			return nil, err
+func lookupTCPHost(ctx context.Context, host string) ([]string, error) {
+	dnsLookupMu.Lock()
+	defer dnsLookupMu.Unlock()
+	return dnsResolver.LookupHost(ctx, host)
+}
+
+// tcpCandidates returns the primary address and, for dual-stack dialing in
+// IPv6-preferred mode, an IPv4 fallback. An explicit family always wins.
+func tcpCandidates(ips []net.IP, network string, local net.IP, preferV6 bool) (primary, fallback net.IP) {
+	var firstV4 net.IP
+	for _, ip := range ips {
+		v4 := ip.To4() != nil
+		if (network == "tcp4" && !v4) || (network == "tcp6" && v4) ||
+			(len(local) != 0 && !local.IsUnspecified() && (local.To4() != nil) != v4) {
+			continue
 		}
-		data, err := cachemap.GlobalCacheOpMap.CacheOperationWithError("requester/tcp", host, func() (expires.DataExpires, error) {
-			ip, err := resolveTCPHost(ctx, host)
-			if err != nil {
-				return nil, err
+		if !preferV6 || network != "tcp" {
+			return ip, nil
+		}
+		if v4 {
+			if firstV4 == nil {
+				firstV4 = ip
 			}
-			return expires.NewDataExpires(ip, 10*time.Minute), nil // 传值
-		})
+		} else if primary == nil {
+			primary = ip
+		}
+	}
+	if primary == nil {
+		return firstV4, nil
+	}
+	return primary, firstV4
+}
+
+func dialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	dialer := getDialer()
+	if network != "tcp" && network != "tcp4" && network != "tcp6" {
+		return dialer.DialContext(ctx, network, address)
+	}
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	data, err := cachemap.GlobalCacheOpMap.CacheOperationWithError("requester/tcp", host, func() (expires.DataExpires, error) {
+		ips, err := resolveTCPHost(ctx, host)
 		if err != nil {
 			return nil, err
 		}
-
-		port, err := strconv.Atoi(portStr)
-		if err != nil {
-			return nil, err
-		}
-
-		return net.DialTCP(network, getLocalTCPAddr(), &net.TCPAddr{
-			IP:   data.Data().(net.IP),
-			Port: port, // 设置端口
-		})
+		return expires.NewDataExpires(ips, 10*time.Minute), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var localIP net.IP
+	if local, ok := dialer.LocalAddr.(*net.TCPAddr); ok {
+		localIP = local.IP
+	}
+	first, fallback := tcpCandidates(data.Data().([]net.IP), network, localIP, preferIPv6.Load())
+	if first == nil {
+		return nil, fmt.Errorf("no usable %s address for host %q", network, host)
+	}
+	if fallback == nil {
+		return dialer.DialContext(ctx, network, net.JoinHostPort(first.String(), port))
 	}
 
-	// 非 tcp 请求
-	conn, err = getDialer().DialContext(ctx, network, address)
-	return
+	// Give IPv6 a head start without making an unreachable IPv6 route block IPv4.
+	firstCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	conn, err := dialer.DialContext(firstCtx, network, net.JoinHostPort(first.String(), port))
+	cancel()
+	if err == nil || ctx.Err() != nil {
+		return conn, err
+	}
+	conn, fallbackErr := dialer.DialContext(ctx, network, net.JoinHostPort(fallback.String(), port))
+	if fallbackErr != nil {
+		return nil, errors.Join(err, fallbackErr)
+	}
+	return conn, nil
 }
 
 func (h *HTTPClient) dialTLSFunc() func(network, address string) (tlsConn net.Conn, err error) {

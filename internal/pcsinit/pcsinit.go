@@ -3,15 +3,8 @@ package pcsinit
 
 import (
 	"fmt"
-	"github.com/urfave/cli"
-	_ "unsafe" // for go:linkname
-)
 
-//go:linkname helpCommand1 github.com/qjfoidnh/BaiduPCS-Go/vendor/github.com/urfave/cli.helpCommand
-//go:linkname helpCommand2 github.com/urfave/cli.helpCommand
-var (
-	helpCommand1 cli.Command
-	helpCommand2 cli.Command
+	"github.com/urfave/cli"
 )
 
 func init() {
@@ -77,22 +70,24 @@ OPTIONS:
 	{{range .VisibleFlags}}{{.}}
 	{{end}}{{end}}
 `
+}
 
-	helpCommand1.Aliases = append(helpCommand1.Aliases, "?", "？")
-	helpCommand1.Action = func(c *cli.Context) error {
-		args := c.Args()
-		if args.Present() {
-			err := cli.ShowCommandHelp(c, args.First())
-			if err != nil {
-				fmt.Printf("%s\n", err)
+// AddHelp registers the app's help command and all interactive aliases.
+func AddHelp(app *cli.App) {
+	app.Flags = append(app.Flags, cli.HelpFlag)
+	app.Commands = append(app.Commands, cli.Command{
+		Name:      "help",
+		Aliases:   []string{"h", "?", "？"},
+		Usage:     "Shows a list of commands or help for one command",
+		ArgsUsage: "[command]",
+		Action: func(c *cli.Context) error {
+			if args := c.Args(); args.Present() {
+				if err := cli.ShowCommandHelp(c, args.First()); err != nil {
+					fmt.Fprintln(c.App.Writer, err)
+				}
+				return nil
 			}
-			return nil
-		}
-
-		cli.ShowAppHelp(c)
-		return nil
-	}
-
-	helpCommand2.Aliases = helpCommand1.Aliases
-	helpCommand2.Action = helpCommand1.Action
+			return cli.ShowAppHelp(c)
+		},
+	})
 }

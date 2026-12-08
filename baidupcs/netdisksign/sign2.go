@@ -25,7 +25,7 @@ func Sign2(j, r []rune) []byte {
 		p[q], p[u] = p[u], p[q]
 	}
 	u = 0
-	for q = 0; q < len(r); q++ {
+	for q = range r {
 		i = (i + 1) % 256
 		u = (u + p[i]) % 256
 		p[i], p[u] = p[u], p[i]

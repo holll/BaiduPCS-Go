@@ -8,7 +8,7 @@ import (
 
 func TestWg(t *testing.T) {
 	wg := NewWaitGroup(2)
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		wg.AddDelta()
 		go func(i int) {
 			fmt.Println(i, wg.Parallel())

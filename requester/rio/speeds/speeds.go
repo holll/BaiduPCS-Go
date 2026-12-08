@@ -10,7 +10,7 @@ import (
 type (
 	// Speeds 统计速度
 	Speeds struct {
-		count    int64
+		count    atomic.Int64
 		interval time.Duration // 刷新周期
 		nowTime  time.Time
 		once     sync.Once
@@ -38,7 +38,7 @@ func (sps *Speeds) SetInterval(interval time.Duration) {
 func (sps *Speeds) Add(count int64) {
 	// 初始化
 	sps.initOnce()
-	atomic.AddInt64(&sps.count, count)
+	sps.count.Add(count)
 }
 
 // GetSpeeds 结束统计速度, 并返回速度
@@ -49,12 +49,13 @@ func (sps *Speeds) GetSpeeds() (speeds int64) {
 	if since <= 0 {
 		return 0
 	}
-	speeds = int64(float64(atomic.LoadInt64(&sps.count)) * sps.interval.Seconds() / since.Seconds())
-
-	// 更新下一轮
+	var count int64
 	if since >= sps.interval {
-		atomic.StoreInt64(&sps.count, 0)
+		// Take the current interval's count without losing concurrent adds.
+		count = sps.count.Swap(0)
 		sps.nowTime = time.Now()
+	} else {
+		count = sps.count.Load()
 	}
-	return
+	return int64(float64(count) * sps.interval.Seconds() / since.Seconds())
 }

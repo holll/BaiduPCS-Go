@@ -56,9 +56,7 @@ func NewLocalFileChecksum(localPath string, sliceSize int) *LocalFileChecksum {
 
 func NewLocalFileChecksumWithBufSize(localPath string, bufSize, sliceSize int) *LocalFileChecksum {
 	return &LocalFileChecksum{
-		LocalFileMeta: LocalFileMeta{
-			Path: localPath,
-		},
+		Path:      localPath,
 		bufSize:   bufSize,
 		sliceSize: sliceSize,
 	}
@@ -174,7 +172,7 @@ read:
 	return
 }
 
-func (lfc *LocalFileChecksum) createChecksumWriteUnit(cw ChecksumWriter, isAll, isSlice bool, getSumFunc func(sliceSum interface{}, sum interface{})) (wu *ChecksumWriteUnit, deferFunc func(err error)) {
+func (lfc *LocalFileChecksum) createChecksumWriteUnit(cw ChecksumWriter, isAll, isSlice bool, getSumFunc func(sliceSum any, sum any)) (wu *ChecksumWriteUnit, deferFunc func(err error)) {
 	wu = &ChecksumWriteUnit{
 		ChecksumWriter: cw,
 		End:            lfc.LocalFileMeta.Length,
@@ -203,7 +201,7 @@ func (lfc *LocalFileChecksum) Sum(checkSumFlag int) (err error) {
 			NewHashChecksumWriter(md5w),
 			(checkSumFlag&CHECKSUM_MD5) != 0,
 			(checkSumFlag&CHECKSUM_SLICE_MD5) != 0,
-			func(sliceSum interface{}, sum interface{}) {
+			func(sliceSum any, sum any) {
 				if sliceSum != nil {
 					lfc.SliceMD5 = sliceSum.([]byte)
 				}
@@ -222,7 +220,7 @@ func (lfc *LocalFileChecksum) Sum(checkSumFlag int) (err error) {
 			NewHash32ChecksumWriter(crc32w),
 			true,
 			false,
-			func(sliceSum interface{}, sum interface{}) {
+			func(sliceSum any, sum any) {
 				if sum != nil {
 					lfc.CRC32 = sum.(uint32)
 				}
@@ -257,17 +255,11 @@ func (lfc *LocalFileChecksum) CalculateChunkedSum(chunkSize int64) (err error) {
 	lfc.BlocksList = make([]string, chunkCount)
 
 	// worker 数: 不超过逻辑核数, 不超过分块数, 上限 16 (控制 4MB×N 的缓冲区内存)
-	workers := runtime.GOMAXPROCS(0)
-	if workers > 16 {
-		workers = 16
-	}
-	if workers > chunkCount {
-		workers = chunkCount
-	}
+	workers := min(min(runtime.GOMAXPROCS(0), 16), chunkCount)
 
 	var wg sync.WaitGroup
 	errCh := make(chan error, workers)
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		wg.Add(1)
 		go func(workerId int) {
 			defer wg.Done()
@@ -288,10 +280,7 @@ func (lfc *LocalFileChecksum) CalculateChunkedSum(chunkSize int64) (err error) {
 
 				// 读取当前分块的所有数据
 				for bytesRead < currentChunkSize {
-					readSize := int64(len(buffer))
-					if readSize > currentChunkSize-bytesRead {
-						readSize = currentChunkSize - bytesRead
-					}
+					readSize := min(int64(len(buffer)), currentChunkSize-bytesRead)
 
 					n, rerr := lfc.file.ReadAt(buffer[:readSize], offset+bytesRead)
 					if n > 0 {

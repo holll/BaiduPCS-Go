@@ -5,7 +5,8 @@ import (
 	"compress/gzip"
 	"flag"
 	"io"
-	"io/ioutil"
+	"slices"
+
 	"math/rand"
 	"net/http/cookiejar"
 	"net/url"
@@ -34,12 +35,7 @@ func GenerateRandomString(length int) string {
 
 // ContainsString 检测字符串是否在字符串数组里
 func ContainsString(ss []string, s string) bool {
-	for k := range ss {
-		if ss[k] == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(ss, s)
 }
 
 // GetURLCookieString 返回cookie字串
@@ -61,7 +57,7 @@ func DecompressGZIP(r io.Reader) ([]byte, error) {
 		return nil, err
 	}
 	gzipReader.Close()
-	return ioutil.ReadAll(gzipReader)
+	return io.ReadAll(gzipReader)
 }
 
 // FlagProvided 检测命令行是否提供名为 name 的 flag, 支持多个name(names)

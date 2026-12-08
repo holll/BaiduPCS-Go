@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs/expires/cachemap"
@@ -172,8 +173,8 @@ func (pcs *BaiduPCS) UpdatePCSCookies(reverse bool) {
 	new_cookies := make([]*http.Cookie, 0)
 	usedKeys := make(map[string]string)
 	if reverse {
-		for i := len(cookies) - 1; i >= 0; i-- {
-			cookie := cookies[i]
+		for _, cookie := range slices.Backward(cookies) {
+
 			_, exists := usedKeys[cookie.Name]
 			if !exists {
 				new_cookies = append(new_cookies, &http.Cookie{
@@ -188,7 +189,7 @@ func (pcs *BaiduPCS) UpdatePCSCookies(reverse bool) {
 			new_cookies[i], new_cookies[j] = new_cookies[j], new_cookies[i] //逆序
 		}
 	} else {
-		for i := 0; i < len(cookies); i++ {
+		for i := range cookies {
 			cookie := cookies[i]
 			_, exists := usedKeys[cookie.Name]
 			if !exists {
@@ -368,7 +369,7 @@ func (pcs *BaiduPCS) SetPCSAddr(addr string) {
 }
 
 func (pcs *BaiduPCS) CopyPCS() *BaiduPCS {
-	return &BaiduPCS{
+	clone := &BaiduPCS{
 		appID:       pcs.appID,
 		isHTTPS:     pcs.isHTTPS,
 		uid:         pcs.uid,
@@ -380,8 +381,9 @@ func (pcs *BaiduPCS) CopyPCS() *BaiduPCS {
 		isSetPanUA:  pcs.isSetPanUA,
 		fixPCSAddr:  pcs.fixPCSAddr,
 		ph:          pcs.ph,
-		cacheOpMap:  pcs.cacheOpMap,
 	}
+	pcs.cacheOpMap.CopyTo(&clone.cacheOpMap)
+	return clone
 }
 
 // SetPanUserAgent 设置 Pan User-Agent

@@ -3,7 +3,6 @@ package converter
 
 import (
 	"github.com/mattn/go-runewidth"
-	"reflect"
 	"strconv"
 	"strings"
 	"unicode"
@@ -15,24 +14,19 @@ const (
 	InvalidChars = `\/:*?"<>|`
 )
 
-// ToString unsafe 转换, 将 []byte 转换为 string
+// ToString converts p without copying. Do not modify p while the result is in use.
 func ToString(p []byte) string {
-	return *(*string)(unsafe.Pointer(&p))
+	return unsafe.String(unsafe.SliceData(p), len(p))
 }
 
-// ToBytes unsafe 转换, 将 string 转换为 []byte
+// ToBytes returns a read-only view of str without copying.
 func ToBytes(str string) []byte {
-	strHeader := (*reflect.StringHeader)(unsafe.Pointer(&str))
-	return *(*[]byte)(unsafe.Pointer(&reflect.SliceHeader{
-		Data: strHeader.Data,
-		Len:  strHeader.Len,
-		Cap:  strHeader.Len,
-	}))
+	return unsafe.Slice(unsafe.StringData(str), len(str))
 }
 
-// ToBytesUnsafe unsafe 转换, 请确保转换后的 []byte 不涉及 cap() 操作, 将 string 转换为 []byte
+// ToBytesUnsafe returns a read-only view of str without copying.
 func ToBytesUnsafe(str string) []byte {
-	return *(*[]byte)(unsafe.Pointer(&str))
+	return ToBytes(str)
 }
 
 // IntToBool int 类型转换为 bool

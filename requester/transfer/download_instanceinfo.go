@@ -32,11 +32,10 @@ func (m *DownloadInstanceInfoExport) GetInstanceInfo() (eii *DownloadInstanceInf
 		downloaded = m.TotalSize - eii.Ranges.Len()
 	}
 	eii.DownloadStatus = &DownloadStatus{
-		startTime:  time.Now(),
-		totalSize:  m.TotalSize,
-		downloaded: downloaded,
-		gen:        NewRangeListGenBlockSize(m.TotalSize, m.GenBegin, m.BlockSize),
+		startTime: time.Now(),
+		totalSize: m.TotalSize,
 	}
+	eii.DownloadStatus.downloaded.Store(downloaded)
 	switch m.RangeGenMode {
 	case RangeGenMode_BlockSize:
 		eii.DownloadStatus.gen = NewRangeListGenBlockSize(m.TotalSize, m.GenBegin, m.BlockSize)

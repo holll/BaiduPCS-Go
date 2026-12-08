@@ -18,10 +18,8 @@ func attachTaskInfo(unit *UploadTaskUnit) {
 func TestRunReportsOversizedFileAsFailure(t *testing.T) {
 	unit := &UploadTaskUnit{
 		LocalFileChecksum: &checksum.LocalFileChecksum{
-			LocalFileMeta: checksum.LocalFileMeta{
-				Path:   "too-large.mp4",
-				Length: baidupcs.MaxUploadSize + 1,
-			},
+			Path:   "too-large.mp4",
+			Length: baidupcs.MaxUploadSize + 1,
 		},
 	}
 	attachTaskInfo(unit)

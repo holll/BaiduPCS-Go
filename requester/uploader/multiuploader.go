@@ -16,6 +16,7 @@ type (
 	// MultiUpload 支持多线程的上传, 可用于断点续传
 	MultiUpload interface {
 		Precreate() (pcsHost string, err pcserror.Error)
+		// TmpFile uploads one attempt. The body expires when this call returns or is canceled.
 		TmpFile(ctx context.Context, uploadid, targetPath string, partseq int, partOffset int64, readerlen64 rio.ReaderLen64) (checksum string, terr error)
 		CreateSuperFile(pcsHost, policy, uploadId string, fileSize int64, checksumMap map[int]string) (cerr error)
 	}
@@ -30,6 +31,7 @@ type (
 		onUploadStatusEvent UploadStatusFunc       //上传状态事件
 
 		instanceState *InstanceState
+		checksumMu    sync.RWMutex // protects worker checksums read by InstanceState
 
 		multiUpload MultiUpload       // 上传体接口
 		file        rio.ReaderAtLen64 // 上传
@@ -161,6 +163,8 @@ func (muer *MultiUploader) Execute() {
 
 // InstanceState 返回断点续传信息
 func (muer *MultiUploader) InstanceState() *InstanceState {
+	muer.checksumMu.RLock()
+	defer muer.checksumMu.RUnlock()
 	blockStates := make([]*BlockState, 0, len(muer.workers))
 	for _, wer := range muer.workers {
 		blockStates = append(blockStates, &BlockState{
@@ -171,8 +175,15 @@ func (muer *MultiUploader) InstanceState() *InstanceState {
 	}
 	return &InstanceState{
 		BlockList: blockStates,
-		Uploadid:  muer.instanceState.Uploadid,
+		Uploadid:  muer.uploadID(),
 	}
+}
+
+func (muer *MultiUploader) uploadID() string {
+	if muer.instanceState == nil {
+		return ""
+	}
+	return muer.instanceState.Uploadid
 }
 
 // Cancel 取消上传

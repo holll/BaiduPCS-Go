@@ -150,19 +150,19 @@ func DecryptMD5(rawMD5 string) string {
 	}
 	sliceFirst := fmt.Sprintf("%x", []rune(rawMD5)[9]-'g')
 	sliceSecond := rawMD5[0:9] + sliceFirst + rawMD5[10:]
-	sliceThird := ""
+	var sliceThird strings.Builder
 	for i := 0; i < len(sliceSecond); i++ {
 		if sliceSecond[i:i+1] == "-" {
-			sliceThird += fmt.Sprintf("%x", 15&i)
+			sliceThird.WriteString(fmt.Sprintf("%x", 15&i))
 			continue
 		}
 		num, err := strconv.ParseInt(sliceSecond[i:i+1], 16, 64)
 		if err != nil {
 			return rawMD5
 		}
-		sliceThird += fmt.Sprintf("%x", int(num)^(15&i))
+		sliceThird.WriteString(fmt.Sprintf("%x", int(num)^(15&i)))
 	}
-	return sliceThird[8:16] + sliceThird[0:8] + sliceThird[24:32] + sliceThird[16:24]
+	return sliceThird.String()[8:16] + sliceThird.String()[0:8] + sliceThird.String()[24:32] + sliceThird.String()[16:24]
 }
 
 func RandomElement[T any](s []T) T {

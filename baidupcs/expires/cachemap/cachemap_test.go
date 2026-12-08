@@ -7,21 +7,23 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestCacheMapDataExpires(t *testing.T) {
-	cm := cachemap.CacheOpMap{}
-	cache := cm.LazyInitCachePoolOp("op")
-	cache.Store("key_1", expires.NewDataExpires("value_1", 1*time.Second))
-
-	time.Sleep(2 * time.Second)
-	data, ok := cache.Load("key_1")
-	if ok {
-		fmt.Printf("data: %s\n", data.Data())
-		// 超时仍能读取到数据, 失败
-		t.FailNow()
-	}
+	synctest.Test(t, func(t *testing.T) {
+		cm := cachemap.CacheOpMap{}
+		cache := cm.LazyInitCachePoolOp("op")
+		cache.Store("key_1", expires.NewDataExpires("value_1", time.Second))
+		if _, ok := cache.Load("key_1"); !ok {
+			t.Fatal("key missing before expiry")
+		}
+		synctest.Sleep(2 * time.Second)
+		if data, ok := cache.Load("key_1"); ok {
+			t.Fatalf("key still present after expiry: %v", data.Data())
+		}
+	})
 }
 
 func TestCacheOperation(t *testing.T) {
@@ -50,7 +52,7 @@ func TestCacheOperation_LockKey(t *testing.T) {
 		execTimes2 int32 = 0 // 执行次数2
 	)
 
-	for i := 0; i < 5000; i++ {
+	for i := range 5000 {
 		go func(i int) {
 			defer wg.Done()
 			cm.CacheOperation("op", "key_1", func() expires.DataExpires {

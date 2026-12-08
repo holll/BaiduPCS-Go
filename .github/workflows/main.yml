@@ -1,20 +1,20 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  release:
+    types: [published]
 
-env:
-  BINARY_PREFIX: "baidupcs-go_"
-  BINARY_SUFFIX: ""
-  PR_PROMPT: "::warning:: Build artifact will not be uploaded due to the workflow is trigged by pull request."
-  LD_FLAGS: "-w -s"
+permissions:
+  contents: read
 
 jobs:
   build:
-    name: Build binary CI
+    name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        # build and publish in parallel: linux/386, linux/amd64, windows/386, windows/amd64, darwin/amd64, darwin/arm64
         goos: [linux, windows, darwin]
         goarch: ["386", amd64, arm, arm64]
         exclude:
@@ -23,35 +23,63 @@ jobs:
           - goos: darwin
             goarch: "386"
           - goos: windows
-            goarch: arm64
-      fail-fast: true
+            goarch: arm
     steps:
       - uses: actions/checkout@v4
       - name: Setup Go environment
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Cache downloaded module
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-${{ matrix.goos }}-${{ matrix.goarch }}-${{ hashFiles('**/go.sum') }}
-      - name: Build binary file
+      - name: Build binary and package version tags
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-          IS_PR: ${{ !!github.head_ref }}
+          CGO_ENABLED: "0"
+        shell: bash
         run: |
-          if [ $GOOS = "windows" ]; then export BINARY_SUFFIX="$BINARY_SUFFIX.exe"; fi
-          if $IS_PR ; then echo $PR_PROMPT; fi
-          export BINARY_NAME="$BINARY_PREFIX$GOOS_$GOARCH$BINARY_SUFFIX"
-          export CGO_ENABLED=0
-          go build -o "output/$BINARY_NAME" -trimpath -ldflags "$LD_FLAGS" .
+          mkdir -p output
+          suffix=""
+          if [[ "$GOOS" == windows ]]; then suffix=".exe"; fi
+
+          version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$'
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ $version_pattern ]]; then
+            package="BaiduPCS-Go-${GITHUB_REF_NAME}-${GOOS}-${GOARCH}"
+            staging="$(mktemp -d "$RUNNER_TEMP/baidupcs-release.XXXXXX")"
+            mkdir -p "$staging/$package"
+            go build -trimpath -ldflags "-w -s -X main.Version=$GITHUB_REF_NAME" \
+              -o "$staging/$package/BaiduPCS-Go$suffix" .
+            cp README.md "$staging/$package/"
+            archive="$PWD/output/$package.zip"
+            (cd "$staging" && python3 -m zipfile -c "$archive" "$package")
+          elif [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            echo '::error::Expected a release tag in the form vX.Y.Z or vX.Y.Z-rc.N.'
+            exit 1
+          else
+            go build -trimpath -ldflags '-w -s' -o "output/baidupcs-go_${GOOS}_${GOARCH}${suffix}" .
+          fi
       - name: Upload artifact
         uses: actions/upload-artifact@v4
-        if: ${{ !github.head_ref }}
+        if: github.event_name != 'pull_request'
         with:
-          name: ${{ matrix.goos }}_${{ matrix.goarch }}
+          name: build-${{ matrix.goos }}-${{ matrix.goarch }}
           path: output/
+          if-no-files-found: error
+
+  release-assets:
+    name: Upload GitHub Release assets
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: build-*
+          path: dist
+          merge-multiple: true
+      - name: Attach archives to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY"

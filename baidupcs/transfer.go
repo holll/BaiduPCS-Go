@@ -5,7 +5,7 @@ import (
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester"
 	"github.com/tidwall/gjson"
-	"io/ioutil"
+	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -18,10 +18,11 @@ import (
 type (
 	// ShareOption 分享可选项
 	TransferOption struct {
-		Download bool // 是否直接开始下载
-		Collect  bool // 多文件整合
-		Rname    bool // 随机改文件名
+		Download bool   // 是否直接开始下载
+		Collect  bool   // 多文件整合
+		Rname    bool   // 随机改文件名
 		FsID     string // 指定fs_id转存
+		List     bool   // 只列分享文件清单，不转存
 	}
 )
 
@@ -51,7 +52,7 @@ func (pcs *BaiduPCS) ExtractShareInfo(shareURL, shardID, shareUK, bdstoken strin
 		return
 	}
 	defer dataReadCloser.Close()
-	body, _ := ioutil.ReadAll(dataReadCloser)
+	body, _ := io.ReadAll(dataReadCloser)
 	errno := gjson.Get(string(body), `errno`).Int()
 	if errno != 0 {
 		res["ErrMsg"] = fmt.Sprintf("未知错误, 错误码%d", errno)
@@ -62,9 +63,10 @@ func (pcs *BaiduPCS) ExtractShareInfo(shareURL, shardID, shareUK, bdstoken strin
 	}
 	res["filename"] = gjson.Get(string(body), `list.0.server_filename`).String()
 	fsidList := gjson.Get(string(body), `list.#.fs_id`).Array()
-	var fidsStr string = "["
+	var fidsStr strings.Builder
+	fidsStr.WriteString("[")
 	for _, sid := range fsidList {
-		fidsStr += sid.String() + ","
+		fidsStr.WriteString(sid.String() + ",")
 	}
 
 	res["shareid"] = shardID
@@ -85,7 +87,7 @@ func (pcs *BaiduPCS) ExtractShareInfo(shareURL, shardID, shareUK, bdstoken strin
 	}
 	res["item_num"] = strconv.Itoa(len(fsidList))
 	res["ErrMsg"] = "success"
-	res["fs_id"] = fidsStr[:len(fidsStr)-1] + "]"
+	res["fs_id"] = fidsStr.String()[:len(fidsStr.String())-1] + "]"
 	shareUrl.RawQuery = uv.Encode()
 	res["shareUrl"] = shareUrl.String()
 	return
@@ -103,7 +105,7 @@ func (pcs *BaiduPCS) PostShareQuery(url string, referer string, data map[string]
 		return
 	}
 	defer dataReadCloser.Close()
-	body, _ := ioutil.ReadAll(dataReadCloser)
+	body, _ := io.ReadAll(dataReadCloser)
 	errno := gjson.Get(string(body), `errno`).Int()
 	if errno != 0 {
 		res["ErrMsg"] = fmt.Sprintf("未知错误, 错误码%d", errno)
@@ -135,7 +137,7 @@ func (pcs *BaiduPCS) AccessSharePage(featurestr string, first bool) (tokens map[
 		return
 	}
 	defer dataReadCloser.Close()
-	body, _ := ioutil.ReadAll(dataReadCloser)
+	body, _ := io.ReadAll(dataReadCloser)
 	notFoundFlag := strings.Contains(string(body), "platform-non-found")
 	errorPageTitle := strings.Contains(string(body), "error-404")
 	if errorPageTitle {
@@ -181,7 +183,7 @@ func (pcs *BaiduPCS) GenerateRequestQuery(mode string, params map[string]string)
 		return
 	}
 	defer dataReadCloser.Close()
-	body, err := ioutil.ReadAll(dataReadCloser)
+	body, err := io.ReadAll(dataReadCloser)
 	if err != nil {
 		res["ErrNo"] = "-1"
 		res["ErrMsg"] = "未知错误"
@@ -220,14 +222,14 @@ func (pcs *BaiduPCS) GenerateRequestQuery(mode string, params map[string]string)
 
 	_, res["filename"] = filepath.Split(gjson.Get(string(body), `info.0.path`).String())
 	filenames := gjson.Get(string(body), `info.#.path`).Array()
-	filenamesStr := ""
+	var filenamesStr strings.Builder
 	for _, _path := range filenames {
-		filenamesStr += "," + path.Base(_path.String())
+		filenamesStr.WriteString("," + path.Base(_path.String()))
 	}
-	if len(filenamesStr) < 1 {
+	if len(filenamesStr.String()) < 1 {
 		res["filenames"] = "default" + pcsutil.GenerateRandomString(5)
 	} else {
-		res["filenames"] = filenamesStr[1:]
+		res["filenames"] = filenamesStr.String()[1:]
 	}
 	if len(gjson.Get(string(body), `info.#.fsid`).Array()) > 1 {
 		res["filename"] += "等多个文件/文件夹"
