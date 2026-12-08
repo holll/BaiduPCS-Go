@@ -3,11 +3,12 @@ name: CI
 on:
   push:
   pull_request:
-  release:
-    types: [published]
 
 permissions:
   contents: read
+
+env:
+  RELEASE_TAG_PATTERN: '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$'
 
 jobs:
   build:
@@ -41,8 +42,7 @@ jobs:
           suffix=""
           if [[ "$GOOS" == windows ]]; then suffix=".exe"; fi
 
-          version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$'
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ $version_pattern ]]; then
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ $RELEASE_TAG_PATTERN ]]; then
             package="BaiduPCS-Go-${GITHUB_REF_NAME}-${GOOS}-${GOARCH}"
             staging="$(mktemp -d "$RUNNER_TEMP/baidupcs-release.XXXXXX")"
             mkdir -p "$staging/$package"
@@ -51,9 +51,6 @@ jobs:
             cp README.md "$staging/$package/"
             archive="$PWD/output/$package.zip"
             (cd "$staging" && python3 -m zipfile -c "$archive" "$package")
-          elif [[ "$GITHUB_EVENT_NAME" == release ]]; then
-            echo '::error::Expected a release tag in the form vX.Y.Z or vX.Y.Z-rc.N.'
-            exit 1
           else
             go build -trimpath -ldflags '-w -s' -o "output/baidupcs-go_${GOOS}_${GOARCH}${suffix}" .
           fi
@@ -65,21 +62,56 @@ jobs:
           path: output/
           if-no-files-found: error
 
-  release-assets:
-    name: Upload GitHub Release assets
-    if: github.event_name == 'release'
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && github.event.deleted == false
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
     steps:
+      - name: Check version tag
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ $RELEASE_TAG_PATTERN ]]; then
+            echo 'valid=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
+        if: steps.version.outputs.valid == 'true'
         with:
           pattern: build-*
           path: dist
           merge-multiple: true
-      - name: Attach archives to the published release
+      - name: Create release with all archives
+        if: steps.version.outputs.valid == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: gh release upload "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY"
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == true ]]; then
+              echo '::error::A draft already exists for this tag. Review it before retrying.'
+              exit 1
+            fi
+            echo 'This tag already has a published release; leaving it unchanged.'
+            exit 0
+          fi
+
+          shopt -s nullglob
+          archives=(dist/"BaiduPCS-Go-${GITHUB_REF_NAME}-"*.zip)
+          if (( ${#archives[@]} != 9 )); then
+            echo "::error::Expected 9 archives, found ${#archives[@]}."
+            exit 1
+          fi
+
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${archives[@]}" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "BaiduPCS-Go $GITHUB_REF_NAME" "${flags[@]}"

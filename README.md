@@ -311,7 +311,14 @@ go build
 
 ## GitHub Actions 发布构建
 
-推送 `vX.Y.Z` 或 `vX.Y.Z-rc.N` 格式的标签（例如 `v4.0.2-rc.1`）后，[CI](.github/workflows/main.yml) 会把完整标签写入 `--version`，并为各平台生成 `BaiduPCS-Go-<标签>-<系统>-<架构>.zip`。在 GitHub 发布该标签的 Release 后，工作流会把 ZIP 附到 Release；仅推送标签不会自动创建 Release。发布 RC 时请在 GitHub 选择 **Set as a pre-release**。
+推送 `vX.Y.Z` 或 `vX.Y.Z-rc.N` 格式的标签即可发布。请先将包含[发布工作流](.github/workflows/main.yml)的提交推到远端，再推送其版本标签。
+
+```sh
+git tag -a vX.Y.Z-rc.N -m 'BaiduPCS-Go vX.Y.Z-rc.N'
+git push origin refs/tags/vX.Y.Z-rc.N
+```
+
+GitHub Actions 会把完整标签写入 `--version`。9 个平台全部构建成功后，工作流自动创建 GitHub Release 并附上 `BaiduPCS-Go-<标签>-<系统>-<架构>.zip`，无需在网页上另外创建 Release。`vX.Y.Z-rc.N` 会标记为 **Pre-release**，不替换最新稳定版；`vX.Y.Z` 发布为正式版。已有的 Release 不会被重跑覆盖。
 
 # 下载/运行 说明
 
